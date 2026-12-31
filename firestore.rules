@@ -1,0 +1,205 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        (request.auth.token.email is string && request.auth.token.email.lower() == 'roslig@gmail.com') ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidStoreConfig(data) {
+      return data.keys().hasAll([
+        'isOpen',
+        'dailyCap',
+        'bowlsSoldToday',
+        'whatsappNumber',
+        'pickupArea',
+        'duitNowNote',
+        'deliveryFee',
+        'soldOutItemIds',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'isOpen',
+        'dailyCap',
+        'bowlsSoldToday',
+        'whatsappNumber',
+        'pickupArea',
+        'duitNowNote',
+        'deliveryFee',
+        'soldOutItemIds',
+        'updatedAt'
+      ]) &&
+      data.isOpen is bool &&
+      data.dailyCap is int && data.dailyCap >= 1 && data.dailyCap <= 200 &&
+      data.bowlsSoldToday is int && data.bowlsSoldToday >= 0 && data.bowlsSoldToday <= 500 &&
+      data.whatsappNumber is string && data.whatsappNumber.size() >= 8 && data.whatsappNumber.size() <= 20 && data.whatsappNumber.matches('^[0-9+\\-\\s]+$') &&
+      data.pickupArea is string && data.pickupArea.size() >= 2 && data.pickupArea.size() <= 120 &&
+      data.duitNowNote is string && data.duitNowNote.size() <= 160 &&
+      (data.deliveryFee is int || data.deliveryFee is float) && data.deliveryFee >= 0 && data.deliveryFee <= 50 &&
+      data.soldOutItemIds is list && data.soldOutItemIds.size() <= 10 &&
+      (data.soldOutItemIds.size() == 0 || data.soldOutItemIds[0] is string) &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+        'orderCode',
+        'customerUid',
+        'customerName',
+        'customerPhone',
+        'fulfillment',
+        'deliveryZone',
+        'address',
+        'timeSlot',
+        'paymentMethod',
+        'items',
+        'subtotal',
+        'deliveryFee',
+        'total',
+        'bowlCount',
+        'status',
+        'notes',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'orderCode',
+        'customerUid',
+        'customerName',
+        'customerPhone',
+        'fulfillment',
+        'deliveryZone',
+        'address',
+        'timeSlot',
+        'paymentMethod',
+        'items',
+        'subtotal',
+        'deliveryFee',
+        'total',
+        'bowlCount',
+        'status',
+        'notes',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.orderCode is string && data.orderCode.size() >= 4 && data.orderCode.size() <= 20 && data.orderCode.matches('^SD-[A-Z0-9]{4,10}$') &&
+      data.customerUid is string && data.customerUid.size() >= 1 && data.customerUid.size() <= 128 && data.customerUid.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
+      data.customerPhone is string && data.customerPhone.size() >= 6 && data.customerPhone.size() <= 24 && data.customerPhone.matches('^[0-9+\\-\\s]+$') &&
+      data.fulfillment in ['pickup', 'delivery'] &&
+      data.deliveryZone is string && data.deliveryZone.size() <= 60 &&
+      data.address is string && data.address.size() <= 240 &&
+      data.timeSlot in ['lunch', 'dinner'] &&
+      data.paymentMethod in ['duitnow', 'cod'] &&
+      data.items is list && data.items.size() >= 1 && data.items.size() <= 15 &&
+      (data.items[0] is map) &&
+      (data.subtotal is int || data.subtotal is float) && data.subtotal > 0 && data.subtotal <= 5000 &&
+      (data.deliveryFee is int || data.deliveryFee is float) && data.deliveryFee >= 0 && data.deliveryFee <= 100 &&
+      (data.total is int || data.total is float) && data.total > 0 && data.total <= 5100 &&
+      data.total >= data.subtotal &&
+      data.bowlCount is int && data.bowlCount >= 1 && data.bowlCount <= 50 &&
+      data.status in ['pending', 'preparing', 'ready', 'completed', 'cancelled'] &&
+      data.notes is string && data.notes.size() <= 240 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidChecklist(data) {
+      return data.keys().hasAll(['ownerUid', 'completedSteps', 'updatedAt']) &&
+      data.keys().hasOnly(['ownerUid', 'completedSteps', 'updatedAt']) &&
+      data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 && data.ownerUid.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.completedSteps is list && data.completedSteps.size() <= 40 &&
+      (data.completedSteps.size() == 0 || data.completedSteps[0] is string) &&
+      data.updatedAt is timestamp;
+    }
+
+    // Startup connection check document
+    match /test/connection {
+      allow get: if true;
+      allow write: if false;
+    }
+
+    // Public non-PII store config; editable only by verified admin
+    match /store/config {
+      allow get: if true;
+      allow create, update: if isSignedIn() && isValidStoreConfig(incoming()) && incoming().updatedAt == request.time && isAdmin();
+      allow delete: if false;
+    }
+
+    // Trusted admin lookup table
+    match /admins/{uid} {
+      allow get: if isVerified() && isValidId(uid) && uid == request.auth.uid;
+      allow list, write: if false;
+    }
+
+    // Customer orders: strict PII isolation
+    match /orders/{orderId} {
+      allow get: if isVerified() && isValidId(orderId) && (existing().customerUid == request.auth.uid || isAdmin());
+      allow list: if isVerified() && (resource.data.customerUid == request.auth.uid || isAdmin());
+      allow create: if isVerified()
+        && isValidId(orderId)
+        && isValidOrder(incoming())
+        && incoming().customerUid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(orderId)
+        && isValidOrder(incoming())
+        && incoming().customerUid == existing().customerUid
+        && incoming().orderCode == existing().orderCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().customerUid == request.auth.uid &&
+            existing().status == 'pending' &&
+            incoming().status == 'cancelled' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // Per-user launch guide checklist progress
+    match /checklists/{ownerId} {
+      allow get: if isVerified() && isValidId(ownerId) && ownerId == request.auth.uid;
+      allow create, update: if isVerified()
+        && isValidId(ownerId)
+        && isValidChecklist(incoming())
+        && ownerId == request.auth.uid
+        && incoming().ownerUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow list, delete: if false;
+    }
+  }
+}

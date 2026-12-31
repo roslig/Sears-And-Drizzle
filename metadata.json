@@ -1,0 +1,6 @@
+{
+  "name": "Sear & Drizzle",
+  "description": "Online ordering storefront, live kitchen order queue, recipe scaling calculator, costing tool, and step-by-step launch guide for Sear & Drizzle Pepper Corn Rice in Subang Jaya.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
